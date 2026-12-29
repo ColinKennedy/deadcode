@@ -65,6 +65,9 @@ follow_imports = "silent"
 [tool.wanna-split]
 extend-exclude = ["legacy-python", "tests/files", "tests/parity/cases"]
 
+[tool.make-space]
+extend-exclude = ["legacy-python", "tests/files", "tests/parity/cases"]
+
 # The repository's own dead-code check: `deadcode .`, run with the binary built
 # from this tree.
 [tool.deadcode]

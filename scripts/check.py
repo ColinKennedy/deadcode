@@ -56,6 +56,7 @@ def _pinned(package: str) -> str:
     """
     requirements = (_LEGACY / "requirements-dev.txt").read_text(encoding="utf-8")
     match = re.search(rf"^{re.escape(package)}==(\S+)$", requirements, re.MULTILINE)
+
     return f"{package}=={match.group(1)}" if match else package
 
 
@@ -101,6 +102,14 @@ def _wanna_split() -> list[str]:
     return [
         "uv", "run", "--quiet", "--no-project", "-p", _LINT_PY,
         "--with", "wanna-split~=0.1.2", "wanna-split", ".",
+    ]
+
+
+def _make_space() -> list[str]:
+    """Build the check for blank lines around control flow."""
+    return [
+        "uv", "run", "--quiet", "--no-project", "-p", _LINT_PY,
+        "--with", "make-space~=0.1.4", "make-space", "check", ".",
     ]
 
 
@@ -172,6 +181,8 @@ _CHECKS = [
            _privata, _ROOT / "scripts"),
     _Check("wanna-split", "python", "statements worth extracting into helpers",
            _wanna_split, _ROOT),
+    _Check("make-space", "python", "blank lines around control flow",
+           _make_space, _ROOT),
     _Check("ruff", "python", "ruff lint (scripts and legacy-python)",
           lambda: _lint("ruff", "check", "."), _ROOT),
     _Check("ruff-format", "python", "ruff format --check (legacy-python)",
@@ -194,7 +205,9 @@ def _resolve(selectors: list[str]) -> list[_Check]:
     """Return the checks named by check or group names, or all of them."""
     if not selectors:
         return list(_CHECKS)
+
     chosen = []
+
     for selector in selectors:
         if selector in _GROUPS:
             chosen += [c for c in _CHECKS if c.group == selector]
@@ -202,6 +215,7 @@ def _resolve(selectors: list[str]) -> list[_Check]:
             chosen.append(_BY_NAME[selector])
         else:
             sys.exit(f"unknown check {selector!r}. Known: {', '.join([*_GROUPS, *_BY_NAME])}")
+
     return [c for c in _CHECKS if c in chosen]
 
 
@@ -210,6 +224,7 @@ def _run_one(label: str, command: list[str], cwd: Path) -> bool:
     if shutil.which(command[0]) is None:
         # A missing toolchain must never look like success.
         print(f"  FAIL  {label}: {command[0]!r} not found on PATH")
+
         return False
 
     print(f"\n=== {label}")
@@ -217,10 +232,14 @@ def _run_one(label: str, command: list[str], cwd: Path) -> bool:
     started = time.monotonic()
     completed = subprocess.run(command, cwd=cwd, check=False)
     elapsed = time.monotonic() - started
+
     if completed.returncode == 0:
         print(f"    PASS ({elapsed:.1f}s)")
+
         return True
+
     print(f"    FAIL ({elapsed:.1f}s) exit={completed.returncode}")
+
     return False
 
 
@@ -235,12 +254,14 @@ def _parse_args() -> argparse.Namespace:
         help=f"restrict per-version checks to one interpreter ({', '.join(_PYTHON_VERSIONS)})",
     )
     parser.add_argument("--list", action="store_true", help="list checks and exit")
+
     return parser.parse_args()
 
 
 def _list_checks() -> None:
     """Print every check with its group, marking the ones run once per Python."""
     width = max(len(c.name) for c in _CHECKS)
+
     for check in _CHECKS:
         suffix = f"  [x{len(_PYTHON_VERSIONS)} versions]" if check.per_python else ""
         print(f"  {check.name:<{width}}  [{check.group}]  {check.summary}{suffix}")
@@ -249,10 +270,12 @@ def _list_checks() -> None:
 def _run_checks(args: argparse.Namespace) -> dict[str, bool]:
     """Run the selected checks in order and return whether each one passed."""
     results = {}
+
     for check in _resolve(args.checks):
         if check.per_python:
             per_version = cast("Callable[[str], list[str]]", check.command)
             versions: list[str] = [args.python] if args.python else _PYTHON_VERSIONS
+
             for version in versions:
                 label = f"{check.name} (Python {version}): {check.summary}"
                 results[f"{check.name} py{version}"] = _run_one(
@@ -265,6 +288,7 @@ def _run_checks(args: argparse.Namespace) -> dict[str, bool]:
                 else check.command
             )
             results[check.name] = _run_one(f"{check.name}: {check.summary}", command, check.cwd)
+
     return results
 
 
@@ -274,6 +298,7 @@ def _main() -> int:
 
     if args.list:
         _list_checks()
+
         return 0
 
     if args.python and args.python not in _PYTHON_VERSIONS:
@@ -282,13 +307,19 @@ def _main() -> int:
     results = _run_checks(args)
 
     print("\n" + "=" * 60)
+
     for name, ok in results.items():
         print(f"  {'ok  ' if ok else 'FAIL'}  {name}")
+
     failed = [name for name, ok in results.items() if not ok]
+
     if failed:
         print(f"\n{len(failed)} failed: {', '.join(failed)}")
+
         return 1
+
     print(f"\nall {len(results)} checks passed")
+
     return 0
 
 
