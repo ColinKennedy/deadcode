@@ -28,12 +28,14 @@ BASELINE = ROOT / "tests" / "parity" / "upstream_expected_failures.txt"
 
 
 def rust_binary() -> Path:
+    """Build the debug binary and return its path."""
     subprocess.run(["cargo", "build", "--quiet"], cwd=ROOT, check=True)
     name = "deadcode.exe" if os.name == "nt" else "deadcode"
     return ROOT / "target" / "debug" / name
 
 
 def failed_tests(binary: Path) -> set[str]:
+    """Run the legacy suite against `binary` and return the failing test ids."""
     environment = {
         **os.environ,
         "DEADCODE_RUST_BINARY": str(binary),
@@ -61,6 +63,7 @@ def failed_tests(binary: Path) -> set[str]:
 
 
 def read_baseline() -> dict[str, str]:
+    """Return the expected failures and the reason for each."""
     expected = {}
     for line in BASELINE.read_text(encoding="utf-8").splitlines():
         entry, _, reason = line.partition("#")
@@ -70,6 +73,7 @@ def read_baseline() -> dict[str, str]:
 
 
 def main() -> int:
+    """Compare this run's failures against the baseline."""
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )

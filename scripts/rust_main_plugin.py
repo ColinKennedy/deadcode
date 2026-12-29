@@ -105,6 +105,7 @@ def _invoke(args, cwd):
 
 
 def main(command_line_args=None):
+    """Stand in for `deadcode.cli.main`, using the Rust binary."""
     output, status = _run(command_line_args)
     if status == 0 and output in ("", WELL_DONE):
         return None
@@ -112,6 +113,7 @@ def main(command_line_args=None):
 
 
 def print_main(command_line_args=None):
+    """Stand in for `deadcode.cli.print_main`, using the Rust binary."""
     output, status = _run(command_line_args)
     if output:
         print(output)
@@ -119,5 +121,6 @@ def print_main(command_line_args=None):
 
 
 def pytest_configure(config):
+    """Swap the legacy entry points for the Rust ones before tests run."""
     deadcode.cli.main = main
     deadcode.cli.print_main = print_main
