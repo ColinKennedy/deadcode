@@ -59,3 +59,24 @@ ignore_missing_imports = true
 [[tool.mypy.overrides]]
 module = ["deadcode.*"]
 follow_imports = "silent"
+
+# The repository's own dead-code check: `deadcode .`, run with the binary built
+# from this tree.
+[tool.deadcode]
+# Test inputs, whose unused names are the point, and tool output directories.
+exclude = ["legacy-python/*", "*/tests/files/*", "tests/files/*", "tests/parity/cases/*", "*/.venv/*", ".venv/*", "target/*"]
+# Names that are only reached by reflection: ast.NodeVisitor dispatch, pytest
+# hooks and the settings Sphinx reads from conf.py.
+ignore_names = [
+    "visit_*",
+    "pytest_*",
+    # Read by pytest, MagicMock and code that writes to a stream.
+    "pytestmark",
+    "return_value",
+    "flush",
+    # Set on a legacy-python module by scripts/rust_main_plugin.py.
+    "main",
+    "print_main",
+]
+# TypedDict fields are read as string keys.
+ignore_bodies_if_inherits_from = ["TypedDict"]

@@ -150,6 +150,8 @@ CHECKS = [
     Check("clippy", "rust", "cargo clippy (warnings denied)",
           ["cargo", "clippy", "--all-targets", "--", "-D", "warnings"], ROOT),
     Check("test", "rust", "cargo test", ["cargo", "test"], ROOT),
+    Check("deadcode", "python", "deadcode, built from this tree, on itself",
+          ["cargo", "run", "--quiet", "--", "."], ROOT),
     Check("ruff", "python", "ruff lint (scripts and legacy-python)",
           lambda: _lint("ruff", "check", "."), ROOT),
     Check("ruff-format", "python", "ruff format --check (legacy-python)",
