@@ -34,7 +34,7 @@ jobs:
       # behind whichever fails first.
       fail-fast: false
       matrix:
-        check: [fmt, clippy, test, ruff, ruff-format, mypy, mypy-scripts, deadcode, privata-scripts, wanna-split, make-space, parity, upstream]
+        check: [fmt, clippy, test, ruff, ruff-format, mypy, mypy-scripts, wanna-split, make-space, parity, upstream]
     steps:
       - uses: actions/checkout@v4
 
@@ -56,6 +56,48 @@ jobs:
 
       # The exact command a developer runs locally.
       - run: python scripts/check.py ${{ matrix.check }}
+
+  # Dead code and privacy of names, which colint waits for.
+  names:
+    name: ${{ matrix.check }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [deadcode, privata-scripts]
+    steps:
+      - uses: actions/checkout@v4
+
+      # deadcode is built from this tree.
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.check }}
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - run: python scripts/check.py ${{ matrix.check }}
+
+  # Skipped unless both `names` checks pass.
+  colint:
+    name: colint
+    needs: names
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - run: python scripts/check.py colint
 
   # The legacy Python suite, once per supported interpreter.
   #
