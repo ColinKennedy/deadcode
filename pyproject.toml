@@ -88,3 +88,6 @@ ignore_names = [
 ]
 # TypedDict fields are read as string keys.
 ignore_bodies_if_inherits_from = ["TypedDict"]
+
+[tool.colint]
+strict = true

@@ -46,20 +46,6 @@ _PYTHON_VERSIONS = ["3.10", "3.11", "3.12", "3.13", "3.14"]
 _LINT_PY = "3.12"
 
 
-def _pinned(package: str) -> str:
-    """Return `package==version` using legacy-python's pinned dev requirements.
-
-    Read at runtime rather than duplicated here, so the pins stay in one place.
-    Only the tool itself is installed -- pulling the whole requirements file
-    would drag in cffi, which has no wheel for the newest interpreters and
-    fails to build from source.
-    """
-    requirements = (_LEGACY / "requirements-dev.txt").read_text(encoding="utf-8")
-    match = re.search(rf"^{re.escape(package)}==(\S+)$", requirements, re.MULTILINE)
-
-    return f"{package}=={match.group(1)}" if match else package
-
-
 class _Check:
     """One named check and the command that runs it."""
     def __init__(
@@ -80,6 +66,20 @@ class _Check:
         # True => runs once per entry in PYTHON_VERSIONS; `command` is a
         # callable taking the version.
         self.per_python = per_python
+
+
+def _pinned(package: str) -> str:
+    """Return `package==version` using legacy-python's pinned dev requirements.
+
+    Read at runtime rather than duplicated here, so the pins stay in one place.
+    Only the tool itself is installed -- pulling the whole requirements file
+    would drag in cffi, which has no wheel for the newest interpreters and
+    fails to build from source.
+    """
+    requirements = (_LEGACY / "requirements-dev.txt").read_text(encoding="utf-8")
+    match = re.search(rf"^{re.escape(package)}==(\S+)$", requirements, re.MULTILINE)
+
+    return f"{package}=={match.group(1)}" if match else package
 
 
 def _lint(tool: str, *args: str) -> list[str]:
@@ -110,6 +110,18 @@ def _make_space() -> list[str]:
     return [
         "uv", "run", "--quiet", "--no-project", "-p", _LINT_PY,
         "--with", "make-space~=0.1.4", "make-space", "check", ".",
+    ]
+
+
+def _colint() -> list[str]:
+    """Build the project-rules check.
+
+    colint has no setting to exclude folders, so it is given the one folder to
+    check: everything else is legacy-python or test input.
+    """
+    return [
+        "uv", "run", "--quiet", "--no-project", "-p", _LINT_PY,
+        "--with", "colint~=0.22.0", "colint", "scripts",
     ]
 
 
@@ -170,53 +182,58 @@ def _upstream() -> list[str]:
     ]
 
 
-_CHECKS = [
-    _Check("fmt", "rust", "cargo fmt --check", ["cargo", "fmt", "--check"], _ROOT),
-    _Check("clippy", "rust", "cargo clippy (warnings denied)",
-          ["cargo", "clippy", "--all-targets", "--", "-D", "warnings"], _ROOT),
-    _Check("test", "rust", "cargo test", ["cargo", "test"], _ROOT),
-    _Check("deadcode", "python", "deadcode, built from this tree, on itself",
-          ["cargo", "run", "--quiet", "--", "."], _ROOT),
-    _Check("privata-scripts", "python", "public names that could be private (scripts)",
-           _privata, _ROOT / "scripts"),
-    _Check("wanna-split", "python", "statements worth extracting into helpers",
-           _wanna_split, _ROOT),
-    _Check("make-space", "python", "blank lines around control flow",
-           _make_space, _ROOT),
-    _Check("ruff", "python", "ruff lint (scripts and legacy-python)",
-          lambda: _lint("ruff", "check", "."), _ROOT),
-    _Check("ruff-format", "python", "ruff format --check (legacy-python)",
-          lambda: _lint("ruff", "format", "--check", "deadcode", "tests"), _LEGACY),
-    _Check("mypy", "python", "mypy (legacy-python)", _mypy, _LEGACY),
-    _Check("mypy-scripts", "python", "mypy (scripts)", _mypy_scripts, _ROOT),
-    _Check("pytest", "python", "legacy test suite, per Python version",
-          _pytest, _LEGACY, per_python=True),
-    _Check("parity", "parity", "Rust CLI vs legacy-python on tests/parity cases",
-          _parity, _LEGACY),
-    _Check("upstream", "parity", "legacy-python's pytest suite against the Rust CLI",
-          _upstream, _LEGACY),
-]
+def _checks() -> tuple[_Check, ...]:
+    """Return every check, in the order they run and are listed."""
+    return (
+        _Check("fmt", "rust", "cargo fmt --check", ["cargo", "fmt", "--check"], _ROOT),
+        _Check("clippy", "rust", "cargo clippy (warnings denied)",
+              ["cargo", "clippy", "--all-targets", "--", "-D", "warnings"], _ROOT),
+        _Check("test", "rust", "cargo test", ["cargo", "test"], _ROOT),
+        _Check("deadcode", "python", "deadcode, built from this tree, on itself",
+              ["cargo", "run", "--quiet", "--", "."], _ROOT),
+        _Check("privata-scripts", "python", "public names that could be private (scripts)",
+               _privata, _ROOT / "scripts"),
+        _Check("wanna-split", "python", "statements worth extracting into helpers",
+               _wanna_split, _ROOT),
+        _Check("make-space", "python", "blank lines around control flow",
+               _make_space, _ROOT),
+        _Check("colint", "python", "project rules (scripts)", _colint, _ROOT),
+        _Check("ruff", "python", "ruff lint (scripts and legacy-python)",
+              lambda: _lint("ruff", "check", "."), _ROOT),
+        _Check("ruff-format", "python", "ruff format --check (legacy-python)",
+              lambda: _lint("ruff", "format", "--check", "deadcode", "tests"), _LEGACY),
+        _Check("mypy", "python", "mypy (legacy-python)", _mypy, _LEGACY),
+        _Check("mypy-scripts", "python", "mypy (scripts)", _mypy_scripts, _ROOT),
+        _Check("pytest", "python", "legacy test suite, per Python version",
+              _pytest, _LEGACY, per_python=True),
+        _Check("parity", "parity", "Rust CLI vs legacy-python on tests/parity cases",
+              _parity, _LEGACY),
+        _Check("upstream", "parity", "legacy-python's pytest suite against the Rust CLI",
+              _upstream, _LEGACY),
+    )
 
-_BY_NAME = {c.name: c for c in _CHECKS}
-_GROUPS = sorted({c.group for c in _CHECKS})
+
+def _matching(checks: tuple[_Check, ...], selector: str) -> list[_Check]:
+    """Return the checks `selector` names, exiting if it names none."""
+    matches = [c for c in checks if selector in (c.name, c.group)]
+
+    if not matches:
+        known = [*sorted({c.group for c in checks}), *(c.name for c in checks)]
+        sys.exit(f"unknown check {selector!r}. Known: {', '.join(known)}")
+
+    return matches
 
 
 def _resolve(selectors: list[str]) -> list[_Check]:
     """Return the checks named by check or group names, or all of them."""
+    checks = _checks()
+
     if not selectors:
-        return list(_CHECKS)
+        return list(checks)
 
-    chosen = []
+    chosen = [c for selector in selectors for c in _matching(checks, selector)]
 
-    for selector in selectors:
-        if selector in _GROUPS:
-            chosen += [c for c in _CHECKS if c.group == selector]
-        elif selector in _BY_NAME:
-            chosen.append(_BY_NAME[selector])
-        else:
-            sys.exit(f"unknown check {selector!r}. Known: {', '.join([*_GROUPS, *_BY_NAME])}")
-
-    return [c for c in _CHECKS if c in chosen]
+    return [c for c in checks if c in chosen]
 
 
 def _run_one(label: str, command: list[str], cwd: Path) -> bool:
@@ -260,9 +277,10 @@ def _parse_args() -> argparse.Namespace:
 
 def _list_checks() -> None:
     """Print every check with its group, marking the ones run once per Python."""
-    width = max(len(c.name) for c in _CHECKS)
+    checks = _checks()
+    width = max(len(c.name) for c in checks)
 
-    for check in _CHECKS:
+    for check in checks:
         suffix = f"  [x{len(_PYTHON_VERSIONS)} versions]" if check.per_python else ""
         print(f"  {check.name:<{width}}  [{check.group}]  {check.summary}{suffix}")
 
