@@ -60,12 +60,14 @@ ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
 
 def rust_binary() -> Path:
+    """Build the debug binary and return its path."""
     subprocess.run(["cargo", "build", "--quiet"], cwd=ROOT, check=True)
     name = "deadcode.exe" if os.name == "nt" else "deadcode"
     return ROOT / "target" / "debug" / name
 
 
 def collect_cases() -> dict[str, Path]:
+    """Return every parity case, keyed by name."""
     cases = {path.name: path for path in sorted(CASES.iterdir()) if path.is_dir()}
     for fixture in sorted(LEGACY_FIXTURES.iterdir()):
         name = f"legacy-{fixture.stem}"
@@ -91,10 +93,12 @@ def stage(source: Path, destination: Path) -> list[str]:
 
 
 def normalise(text: str) -> str:
+    """Strip colour codes, carriage returns and surrounding blank space."""
     return ANSI.sub("", text).replace("\r\n", "\n").strip()
 
 
 def run(command: list[str], cwd: Path) -> str:
+    """Run a command and return its output followed by its exit status."""
     environment = {**os.environ, "PYTHONIOENCODING": "utf-8", "NO_COLOR": "1"}
     completed = subprocess.run(
         command, cwd=cwd, capture_output=True, encoding="utf-8", env=environment, check=False
@@ -103,6 +107,7 @@ def run(command: list[str], cwd: Path) -> str:
 
 
 def unparseable(directory: Path) -> set[str]:
+    """Return the Python files under a directory that do not parse."""
     broken = set()
     for path in sorted(directory.rglob("*.py")):
         try:
@@ -146,6 +151,7 @@ def _diff(python: str, native: str) -> str:
 
 
 def read_baseline() -> dict[tuple[str, str], str]:
+    """Return the known differences and the reason for each."""
     known = {}
     for line in BASELINE.read_text(encoding="utf-8").splitlines():
         entry, _, reason = line.partition("#")
@@ -159,6 +165,7 @@ def read_baseline() -> dict[tuple[str, str], str]:
 
 
 def write_baseline(differences: set[tuple[str, str]], previous: dict[tuple[str, str], str]) -> None:
+    """Rewrite the baseline file, keeping its header and recorded reasons."""
     header = [
         line for line in BASELINE.read_text(encoding="utf-8").splitlines()
         if line.startswith("#")
@@ -171,6 +178,7 @@ def write_baseline(differences: set[tuple[str, str]], previous: dict[tuple[str, 
 
 
 def main() -> int:
+    """Compare the two implementations and report unexpected differences."""
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("cases", nargs="*", help="only run these cases")

@@ -58,7 +58,9 @@ def pinned(package: str) -> str:
 
 
 class Check:
+    """One named check and the command that runs it."""
     def __init__(self, name, group, summary, command, cwd, per_python=False):
+        """Describe a check: its command, where it runs and how it is listed."""
         self.name = name
         self.group = group
         self.summary = summary
@@ -77,13 +79,13 @@ def _lint(tool: str, *args: str) -> list[str]:
 
 
 def _mypy() -> list[str]:
-    """mypy needs the package's runtime imports resolvable, or it reports
-    `import-not-found` for them rather than checking the code.
+    """Build the mypy command for legacy-python.
 
-    `importlib-metadata` is not a runtime dependency -- deadcode/__init__.py
-    only falls back to it when the stdlib `importlib.metadata` is missing --
-    but mypy analyses both branches of that try/except, so it must be present
-    to type-check.
+    The package's runtime imports must be resolvable, or mypy reports
+    `import-not-found` for them rather than checking the code.
+    `importlib-metadata` is not a runtime dependency -- deadcode/__init__.py only
+    falls back to it when the stdlib `importlib.metadata` is missing -- but mypy
+    analyses both branches of that try/except, so it must be present to type-check.
     """
     return [
         "uv", "run", "--quiet", "--no-project", "-p", LINT_PY,
@@ -129,8 +131,8 @@ CHECKS = [
     Check("clippy", "rust", "cargo clippy (warnings denied)",
           ["cargo", "clippy", "--all-targets", "--", "-D", "warnings"], ROOT),
     Check("test", "rust", "cargo test", ["cargo", "test"], ROOT),
-    Check("ruff", "python", "ruff lint (legacy-python)",
-          lambda: _lint("ruff", "check", "deadcode", "tests"), LEGACY),
+    Check("ruff", "python", "ruff lint (scripts and legacy-python)",
+          lambda: _lint("ruff", "check", "."), ROOT),
     Check("ruff-format", "python", "ruff format --check (legacy-python)",
           lambda: _lint("ruff", "format", "--check", "deadcode", "tests"), LEGACY),
     Check("mypy", "python", "mypy (legacy-python)", _mypy, LEGACY),
@@ -147,6 +149,7 @@ GROUPS = sorted({c.group for c in CHECKS})
 
 
 def resolve(selectors):
+    """Return the checks named by check or group names, or all of them."""
     if not selectors:
         return list(CHECKS)
     chosen = []
@@ -161,6 +164,7 @@ def resolve(selectors):
 
 
 def run_one(label, command, cwd):
+    """Run one check command and return whether it passed."""
     if shutil.which(command[0]) is None:
         # A missing toolchain must never look like success.
         print(f"  FAIL  {label}: {command[0]!r} not found on PATH")
@@ -179,6 +183,7 @@ def run_one(label, command, cwd):
 
 
 def main() -> int:
+    """Run the selected checks and print a summary."""
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )

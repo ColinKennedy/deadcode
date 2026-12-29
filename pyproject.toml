@@ -28,3 +28,16 @@ repository = "https://github.com/ColinKennedy/deadcode"
 [tool.maturin]
 bindings = "bin"
 strip = true
+
+# Python linting for the repository scripts. legacy-python/ has its own, wider,
+# configuration in its pyproject.toml, which ruff picks up for files under it.
+# The extend-exclude entries are test inputs: the Rust tests assert on them.
+[tool.ruff]
+line-length = 120
+extend-exclude = ["tests/files", "tests/parity/cases"]
+
+[tool.ruff.lint]
+extend-select = ["D"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
