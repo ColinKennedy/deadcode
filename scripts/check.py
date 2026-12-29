@@ -29,7 +29,9 @@ import shutil
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
+from typing import cast
 
 ROOT = Path(__file__).resolve().parent.parent
 LEGACY = ROOT / "legacy-python"
@@ -59,7 +61,15 @@ def pinned(package: str) -> str:
 
 class Check:
     """One named check and the command that runs it."""
-    def __init__(self, name, group, summary, command, cwd, per_python=False):
+    def __init__(
+        self,
+        name: str,
+        group: str,
+        summary: str,
+        command: list[str] | Callable[[], list[str]] | Callable[[str], list[str]],
+        cwd: Path,
+        per_python: bool = False,
+    ) -> None:
         """Describe a check: its command, where it runs and how it is listed."""
         self.name = name
         self.group = group
@@ -93,6 +103,15 @@ def _mypy() -> list[str]:
         "--with-requirements", "requirements.txt",
         "--with", "importlib-metadata",
         "mypy", "deadcode",
+    ]
+
+
+def _mypy_scripts() -> list[str]:
+    """Build the mypy command for scripts/, which imports pytest."""
+    return [
+        "uv", "run", "--quiet", "--no-project", "-p", LINT_PY,
+        "--with", pinned("mypy"), "--with", pinned("pytest"),
+        "mypy",
     ]
 
 
@@ -136,6 +155,7 @@ CHECKS = [
     Check("ruff-format", "python", "ruff format --check (legacy-python)",
           lambda: _lint("ruff", "format", "--check", "deadcode", "tests"), LEGACY),
     Check("mypy", "python", "mypy (legacy-python)", _mypy, LEGACY),
+    Check("mypy-scripts", "python", "mypy (scripts)", _mypy_scripts, ROOT),
     Check("pytest", "python", "legacy test suite, per Python version",
           _pytest, LEGACY, per_python=True),
     Check("parity", "parity", "Rust CLI vs legacy-python on tests/parity cases",
@@ -148,7 +168,7 @@ BY_NAME = {c.name: c for c in CHECKS}
 GROUPS = sorted({c.group for c in CHECKS})
 
 
-def resolve(selectors):
+def resolve(selectors: list[str]) -> list[Check]:
     """Return the checks named by check or group names, or all of them."""
     if not selectors:
         return list(CHECKS)
@@ -163,7 +183,7 @@ def resolve(selectors):
     return [c for c in CHECKS if c in chosen]
 
 
-def run_one(label, command, cwd):
+def run_one(label: str, command: list[str], cwd: Path) -> bool:
     """Run one check command and return whether it passed."""
     if shutil.which(command[0]) is None:
         # A missing toolchain must never look like success.
@@ -208,13 +228,19 @@ def main() -> int:
     results = {}
     for check in resolve(args.checks):
         if check.per_python:
-            for version in [args.python] if args.python else PYTHON_VERSIONS:
+            per_version = cast("Callable[[str], list[str]]", check.command)
+            versions: list[str] = [args.python] if args.python else PYTHON_VERSIONS
+            for version in versions:
                 label = f"{check.name} (Python {version}): {check.summary}"
                 results[f"{check.name} py{version}"] = run_one(
-                    label, check.command(version), check.cwd
+                    label, per_version(version), check.cwd
                 )
         else:
-            command = check.command() if callable(check.command) else check.command
+            command = (
+                cast("Callable[[], list[str]]", check.command)()
+                if callable(check.command)
+                else check.command
+            )
             results[check.name] = run_one(f"{check.name}: {check.summary}", command, check.cwd)
 
     print("\n" + "=" * 60)

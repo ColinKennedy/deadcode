@@ -41,3 +41,21 @@ extend-select = ["D"]
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"
+
+# Type checking for the repository scripts. legacy-python/ has its own settings.
+[tool.mypy]
+files = ["scripts"]
+mypy_path = ["legacy-python"]
+python_version = "3.10"
+strict = true
+disallow_any_explicit = true
+disallow_any_unimported = true
+
+[[tool.mypy.overrides]]
+module = ["importlib_metadata", "tomli"]
+ignore_missing_imports = true
+
+# legacy-python is imported by the scripts but not checked here.
+[[tool.mypy.overrides]]
+module = ["deadcode.*"]
+follow_imports = "silent"

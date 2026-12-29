@@ -22,8 +22,10 @@ import re
 import subprocess
 import tempfile
 from pathlib import Path
+from typing import Protocol, cast
 
 import deadcode.cli
+import pytest
 from deadcode.utils.fix_indent import fix_indent
 
 BINARY = Path(os.environ["DEADCODE_RUST_BINARY"])
@@ -37,13 +39,24 @@ FLAGS = {
 }
 
 
-def _virtual_file_system():
+class _VirtualFileSystem(Protocol):
+    """The parts of the legacy `VirtualFileSystem` fixture used here."""
+
+    files: dict[str, bytes]
+    updated_files: dict[str, bytes]
+
+    def os_remove(self, filename: str) -> object:
+        """Record that a file was removed."""
+
+
+def _virtual_file_system() -> _VirtualFileSystem | None:
     """The active `virtual_file_system` fixture, found through the mock it installs."""
-    side_effect = getattr(deadcode.cli.find_python_filenames, "side_effect", None)
-    return getattr(side_effect, "__self__", None)
+    finder = vars(deadcode.cli)["find_python_filenames"]
+    side_effect = getattr(finder, "side_effect", None)
+    return cast("_VirtualFileSystem | None", getattr(side_effect, "__self__", None))
 
 
-def _run(command_line_args):
+def _run(command_line_args: list[str] | None) -> tuple[str, int]:
     args = list(command_line_args or [])
     vfs = _virtual_file_system()
     if vfs is None:
@@ -58,7 +71,7 @@ def _run(command_line_args):
         pyproject = Path.cwd() / "pyproject.toml"
         if pyproject.is_file() and Path.cwd() != LEGACY_ROOT:
             (root / "pyproject.toml").write_bytes(pyproject.read_bytes())
-        written = {}
+        written: dict[str, bytes] = {}
         for name, content in vfs.files.items():
             path = root / name.lstrip("/")
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -72,7 +85,7 @@ def _run(command_line_args):
         # The virtual file system feeds every file to deadcode regardless of
         # path arguments, so analyse the whole directory instead: the first
         # path argument becomes `.`, and the rest are dropped.
-        rewritten = []
+        rewritten: list[str] = []
         takes_value = False
         for arg in args:
             if takes_value:
@@ -93,7 +106,7 @@ def _run(command_line_args):
     return completed
 
 
-def _invoke(args, cwd):
+def _invoke(args: list[str], cwd: Path) -> tuple[str, int]:
     completed = subprocess.run(
         [str(BINARY), *args], cwd=cwd, capture_output=True, encoding="utf-8", check=False
     )
@@ -104,7 +117,7 @@ def _invoke(args, cwd):
     return output, completed.returncode
 
 
-def main(command_line_args=None):
+def main(command_line_args: list[str] | None = None) -> str | None:
     """Stand in for `deadcode.cli.main`, using the Rust binary."""
     output, status = _run(command_line_args)
     if status == 0 and output in ("", WELL_DONE):
@@ -112,7 +125,7 @@ def main(command_line_args=None):
     return output
 
 
-def print_main(command_line_args=None):
+def print_main(command_line_args: list[str] | None = None) -> int:
     """Stand in for `deadcode.cli.print_main`, using the Rust binary."""
     output, status = _run(command_line_args)
     if output:
@@ -120,7 +133,7 @@ def print_main(command_line_args=None):
     return status
 
 
-def pytest_configure(config):
+def pytest_configure(config: pytest.Config) -> None:
     """Swap the legacy entry points for the Rust ones before tests run."""
     deadcode.cli.main = main
     deadcode.cli.print_main = print_main
