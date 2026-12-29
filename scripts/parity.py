@@ -63,17 +63,22 @@ def _rust_binary() -> Path:
     """Build the debug binary and return its path."""
     subprocess.run(["cargo", "build", "--quiet"], cwd=_ROOT, check=True)
     name = "deadcode.exe" if os.name == "nt" else "deadcode"
+
     return _ROOT / "target" / "debug" / name
 
 
 def _collect_cases() -> dict[str, Path]:
     """Return every parity case, keyed by name."""
     cases = {path.name: path for path in sorted(_CASES.iterdir()) if path.is_dir()}
+
     for fixture in sorted(_LEGACY_FIXTURES.iterdir()):
         name = f"legacy-{fixture.stem}"
+
         if name in cases:
             sys.exit(f"case name collision: {name}")
+
         cases[name] = fixture
+
     return cases
 
 
@@ -84,11 +89,15 @@ def _stage(source: Path, destination: Path) -> list[str]:
     else:
         destination.mkdir()
         shutil.copy2(source, destination / source.name)
+
     args_file = destination / "args"
+
     if not args_file.exists():
         return []
+
     args = [line for line in args_file.read_text(encoding="utf-8").splitlines() if line]
     args_file.unlink()
+
     return args
 
 
@@ -103,31 +112,37 @@ def _run(command: list[str], cwd: Path) -> str:
     completed = subprocess.run(
         command, cwd=cwd, capture_output=True, encoding="utf-8", env=environment, check=False
     )
+
     return _normalise(completed.stdout + completed.stderr) + f"\n[exit {completed.returncode}]"
 
 
 def _unparseable(directory: Path) -> set[str]:
     """Return the Python files under a directory that do not parse."""
     broken = set()
+
     for path in sorted(directory.rglob("*.py")):
         try:
             ast.parse(path.read_bytes())
         except (SyntaxError, ValueError):
             broken.add(path.relative_to(directory).as_posix())
+
     return broken
 
 
 def _check_case(name: str, source: Path, rust: Path, work: Path) -> dict[str, str | None]:
     """Return {check: description of the difference, or None if they agree}."""
     results: dict[str, str | None] = {}
+
     for check, extra in (("report", []), ("dry", ["--dry"])):
         # A fresh copy for each side: upstream deletes files `--dry` would
         # empty, which would otherwise hide them from the Rust run.
         outputs = []
+
         for side, command in (("python", [sys.executable, "-c", _LEGACY_ENTRY]), ("rust", [str(rust)])):
             directory = work / f"{name}-{check}-{side}"
             args = [".", "--no-color", *extra, *_stage(source, directory)]
             outputs.append(_run([*command, *args], directory))
+
         python, native = outputs
         results[check] = None if python == native else _diff(python, native)
 
@@ -140,6 +155,7 @@ def _check_case(name: str, source: Path, rust: Path, work: Path) -> dict[str, st
     results["fix-parses"] = (
         "--fix left unparseable files: " + ", ".join(newly_broken) if newly_broken else None
     )
+
     return results
 
 
@@ -147,20 +163,27 @@ def _diff(python: str, native: str) -> str:
     lines = difflib.unified_diff(
         python.splitlines(), native.splitlines(), "python", "rust", lineterm="", n=1
     )
+
     return "\n".join(lines)
 
 
 def _read_baseline() -> dict[tuple[str, str], str]:
     """Return the known differences and the reason for each."""
     known = {}
+
     for line in _BASELINE.read_text(encoding="utf-8").splitlines():
         entry, _, reason = line.partition("#")
+
         if not entry.strip():
             continue
+
         name, check = entry.split()
+
         if check not in _CHECKS:
             sys.exit(f"{_BASELINE.name}: unknown check {check!r} in {line!r}")
+
         known[(name, check)] = reason.strip()
+
     return known
 
 
@@ -184,6 +207,7 @@ def _parse_options() -> argparse.Namespace:
     parser.add_argument("cases", nargs="*", help="only run these cases")
     parser.add_argument("--show", action="store_true", help="print every difference")
     parser.add_argument("--update", action="store_true", help="rewrite the baseline")
+
     return parser.parse_args()
 
 
@@ -195,11 +219,14 @@ def _main() -> int:
 
     rust = _rust_binary()
     cases = _collect_cases()
+
     if options.cases:
         cases = {name: cases[name] for name in options.cases}
+
     known = _read_baseline() if _BASELINE.exists() else {}
 
     differences: dict[tuple[str, str], str] = {}
+
     with tempfile.TemporaryDirectory() as temporary:
         for name, source in cases.items():
             for check, difference in _check_case(name, source, rust, Path(temporary)).items():
@@ -210,21 +237,25 @@ def _main() -> int:
         kept = {key: reason for key, reason in known.items() if key[0] not in cases}
         _write_baseline(set(differences) | set(kept), known)
         print(f"wrote {len(differences) + len(kept)} entries to {_BASELINE.relative_to(_ROOT)}")
+
         return 0
 
     relevant = {key for key in known if key[0] in cases}
     unexpected = sorted(set(differences) - relevant)
     fixed = sorted(relevant - set(differences))
+
     for key in sorted(differences):
         if options.show or key in unexpected:
             label = "NEW " if key in unexpected else "known"
             print(f"--- {label} {key[0]} {key[1]}\n{differences[key]}\n")
+
     for name, check in fixed:
         print(f"FIXED {name} {check}: now matches -- remove it from {_BASELINE.name}")
 
     total = len(cases) * len(_CHECKS)
     print(f"{total - len(differences)}/{total} checks agree; "
           f"{len(differences)} known differences, {len(unexpected)} new, {len(fixed)} fixed")
+
     return 1 if unexpected or fixed else 0
 
 

@@ -31,6 +31,7 @@ def _rust_binary() -> Path:
     """Build the debug binary and return its path."""
     subprocess.run(["cargo", "build", "--quiet"], cwd=_ROOT, check=True)
     name = "deadcode.exe" if os.name == "nt" else "deadcode"
+
     return _ROOT / "target" / "debug" / name
 
 
@@ -49,6 +50,7 @@ def _run_legacy_suite(binary: Path) -> subprocess.CompletedProcess[str]:
         sys.executable, "-m", "pytest", "-q", "-p", "rust_main_plugin",
         "-p", "no:cacheprovider", "-o", "addopts=", "-rf", "tests",
     ]
+
     return subprocess.run(
         command, cwd=_LEGACY, env=environment, capture_output=True, encoding="utf-8",
         errors="replace", check=False,
@@ -58,8 +60,10 @@ def _run_legacy_suite(binary: Path) -> subprocess.CompletedProcess[str]:
 def _failed_tests(binary: Path) -> set[str]:
     """Run the legacy suite against `binary` and return the failing test ids."""
     completed = _run_legacy_suite(binary)
+
     if completed.returncode not in (0, 1):
         sys.exit(f"pytest could not run the suite:\n{completed.stdout}\n{completed.stderr}")
+
     return {
         line.split()[1]
         for line in completed.stdout.splitlines()
@@ -70,10 +74,13 @@ def _failed_tests(binary: Path) -> set[str]:
 def _read_baseline() -> dict[str, str]:
     """Return the expected failures and the reason for each."""
     expected = {}
+
     for line in _BASELINE.read_text(encoding="utf-8").splitlines():
         entry, _, reason = line.partition("#")
+
         if entry.strip():
             expected[entry.strip()] = reason.strip()
+
     return expected
 
 
@@ -83,6 +90,7 @@ def _parse_options() -> argparse.Namespace:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument("--update", action="store_true", help="rewrite the baseline")
+
     return parser.parse_args()
 
 
@@ -98,6 +106,7 @@ def _update_baseline(expected: dict[str, str], failures: set[str]) -> int:
     ]
     _BASELINE.write_text("\n".join([*header, *body]) + "\n", encoding="utf-8")
     print(f"wrote {len(failures)} entries to {_BASELINE.relative_to(_ROOT)}")
+
     return 0
 
 
@@ -113,11 +122,15 @@ def _main() -> int:
 
     unexpected = sorted(failures - set(expected))
     fixed = sorted(set(expected) - failures)
+
     for test in unexpected:
         print(f"NEW FAILURE {test}")
+
     for test in fixed:
         print(f"FIXED {test}: now passes -- remove it from {_BASELINE.name}")
+
     print(f"{len(failures)} expected failures, {len(unexpected)} new, {len(fixed)} fixed")
+
     return 1 if unexpected or fixed else 0
 
 
