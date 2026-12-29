@@ -28,12 +28,12 @@ import deadcode.cli
 import pytest
 from deadcode.utils.fix_indent import fix_indent
 
-BINARY = Path(os.environ["DEADCODE_RUST_BINARY"])
-LEGACY_ROOT = Path(deadcode.cli.__file__).resolve().parent.parent
-ANSI = re.compile(r"\x1b\[[0-9;]*m")
-WELL_DONE = "Well done! ✨ \U0001f680 ✨"
+_BINARY = Path(os.environ["DEADCODE_RUST_BINARY"])
+_LEGACY_ROOT = Path(deadcode.cli.__file__).resolve().parent.parent
+_ANSI = re.compile(r"\x1b\[[0-9;]*m")
+_WELL_DONE = "Well done! ✨ \U0001f680 ✨"
 # Options that take no value; every other `--option` consumes the next token.
-FLAGS = {
+_FLAGS = {
     "--fix", "--dry", "--no-color", "--quiet", "--count", "--verbose", "-v",
     "--version", "-V", "--ignore-non-self-attributes", "--ignore-class-attributes",
 }
@@ -69,7 +69,7 @@ def _run(command_line_args: list[str] | None) -> tuple[str, int]:
         # directory next to their virtual files; legacy-python's own (the
         # working directory of every other test) is not part of the test.
         pyproject = Path.cwd() / "pyproject.toml"
-        if pyproject.is_file() and Path.cwd() != LEGACY_ROOT:
+        if pyproject.is_file() and Path.cwd() != _LEGACY_ROOT:
             (root / "pyproject.toml").write_bytes(pyproject.read_bytes())
         written: dict[str, bytes] = {}
         for name, content in vfs.files.items():
@@ -93,7 +93,7 @@ def _run(command_line_args: list[str] | None) -> tuple[str, int]:
                 takes_value = False
             elif arg.startswith("-"):
                 rewritten.append(arg)
-                takes_value = "=" not in arg and arg not in FLAGS
+                takes_value = "=" not in arg and arg not in _FLAGS
             elif "." not in rewritten:
                 rewritten.append(".")
         completed = _invoke(rewritten, root)
@@ -108,24 +108,24 @@ def _run(command_line_args: list[str] | None) -> tuple[str, int]:
 
 def _invoke(args: list[str], cwd: Path) -> tuple[str, int]:
     completed = subprocess.run(
-        [str(BINARY), *args], cwd=cwd, capture_output=True, encoding="utf-8", check=False
+        [str(_BINARY), *args], cwd=cwd, capture_output=True, encoding="utf-8", check=False
     )
     # `println!` adds the one newline upstream's returned message lacks.
     output = completed.stdout.removesuffix("\n")
     if "--no-color" in args:
-        output = ANSI.sub("", output)
+        output = _ANSI.sub("", output)
     return output, completed.returncode
 
 
-def main(command_line_args: list[str] | None = None) -> str | None:
+def _main(command_line_args: list[str] | None = None) -> str | None:
     """Stand in for `deadcode.cli.main`, using the Rust binary."""
     output, status = _run(command_line_args)
-    if status == 0 and output in ("", WELL_DONE):
+    if status == 0 and output in ("", _WELL_DONE):
         return None
     return output
 
 
-def print_main(command_line_args: list[str] | None = None) -> int:
+def _print_main(command_line_args: list[str] | None = None) -> int:
     """Stand in for `deadcode.cli.print_main`, using the Rust binary."""
     output, status = _run(command_line_args)
     if output:
@@ -135,5 +135,5 @@ def print_main(command_line_args: list[str] | None = None) -> int:
 
 def pytest_configure(config: pytest.Config) -> None:
     """Swap the legacy entry points for the Rust ones before tests run."""
-    deadcode.cli.main = main
-    deadcode.cli.print_main = print_main
+    deadcode.cli.main = _main
+    deadcode.cli.print_main = _print_main

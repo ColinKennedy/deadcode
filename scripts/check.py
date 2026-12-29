@@ -33,20 +33,20 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import cast
 
-ROOT = Path(__file__).resolve().parent.parent
-LEGACY = ROOT / "legacy-python"
+_ROOT = Path(__file__).resolve().parent.parent
+_LEGACY = _ROOT / "legacy-python"
 
 # Oldest supported (legacy-python's `requires-python`) through newest released.
 # Keep in sync with the classifiers in legacy-python/pyproject.toml and the
 # matrix in .github/workflows/ci.yml.
-PYTHON_VERSIONS = ["3.10", "3.11", "3.12", "3.13", "3.14"]
+_PYTHON_VERSIONS = ["3.10", "3.11", "3.12", "3.13", "3.14"]
 
 # Interpreter used for checks that analyse code rather than run it. Any version
 # gives the same answer, so this only needs to be one the tools install on.
-LINT_PY = "3.12"
+_LINT_PY = "3.12"
 
 
-def pinned(package: str) -> str:
+def _pinned(package: str) -> str:
     """Return `package==version` using legacy-python's pinned dev requirements.
 
     Read at runtime rather than duplicated here, so the pins stay in one place.
@@ -54,12 +54,12 @@ def pinned(package: str) -> str:
     would drag in cffi, which has no wheel for the newest interpreters and
     fails to build from source.
     """
-    requirements = (LEGACY / "requirements-dev.txt").read_text(encoding="utf-8")
+    requirements = (_LEGACY / "requirements-dev.txt").read_text(encoding="utf-8")
     match = re.search(rf"^{re.escape(package)}==(\S+)$", requirements, re.MULTILINE)
     return f"{package}=={match.group(1)}" if match else package
 
 
-class Check:
+class _Check:
     """One named check and the command that runs it."""
     def __init__(
         self,
@@ -83,8 +83,16 @@ class Check:
 
 def _lint(tool: str, *args: str) -> list[str]:
     return [
-        "uv", "run", "--quiet", "--no-project", "-p", LINT_PY,
-        "--with", pinned(tool), tool, *args,
+        "uv", "run", "--quiet", "--no-project", "-p", _LINT_PY,
+        "--with", _pinned(tool), tool, *args,
+    ]
+
+
+def _privata() -> list[str]:
+    """Build the privacy check; the `privatable` package provides `privata`."""
+    return [
+        "uv", "run", "--quiet", "--no-project", "-p", _LINT_PY,
+        "--with", "privatable~=0.16.1", "privata", ".",
     ]
 
 
@@ -98,8 +106,8 @@ def _mypy() -> list[str]:
     analyses both branches of that try/except, so it must be present to type-check.
     """
     return [
-        "uv", "run", "--quiet", "--no-project", "-p", LINT_PY,
-        "--with", pinned("mypy"),
+        "uv", "run", "--quiet", "--no-project", "-p", _LINT_PY,
+        "--with", _pinned("mypy"),
         "--with-requirements", "requirements.txt",
         "--with", "importlib-metadata",
         "mypy", "deadcode",
@@ -109,8 +117,8 @@ def _mypy() -> list[str]:
 def _mypy_scripts() -> list[str]:
     """Build the mypy command for scripts/, which imports pytest."""
     return [
-        "uv", "run", "--quiet", "--no-project", "-p", LINT_PY,
-        "--with", pinned("mypy"), "--with", pinned("pytest"),
+        "uv", "run", "--quiet", "--no-project", "-p", _LINT_PY,
+        "--with", _pinned("mypy"), "--with", _pinned("pytest"),
         "mypy",
     ]
 
@@ -121,10 +129,10 @@ def _pytest(version: str) -> list[str]:
     # raises on import without it.
     return [
         "uv", "run", "--quiet", "-p", version,
-        "--with", pinned("pytest"), "--with", pinned("pytest-cov"),
+        "--with", _pinned("pytest"), "--with", _pinned("pytest-cov"),
         # The preserved upstream suite validates the repository's
         # pre-commit configuration and imports PyYAML for that test.
-        "--with", pinned("pyyaml"),
+        "--with", _pinned("pyyaml"),
         "pytest", "-q",
     ]
 
@@ -132,60 +140,62 @@ def _pytest(version: str) -> list[str]:
 def _parity() -> list[str]:
     # Project mode, so legacy-python's `deadcode` is installed and importable:
     # scripts/parity.py runs it in its own interpreter.
-    return ["uv", "run", "--quiet", "-p", LINT_PY, "python", str(ROOT / "scripts" / "parity.py")]
+    return ["uv", "run", "--quiet", "-p", _LINT_PY, "python", str(_ROOT / "scripts" / "parity.py")]
 
 
 def _upstream() -> list[str]:
     # Project mode for the same reason as `_parity`; pytest (and PyYAML, for
     # the pre-commit configuration test) come from the pins.
     return [
-        "uv", "run", "--quiet", "-p", LINT_PY,
-        "--with", pinned("pytest"), "--with", pinned("pyyaml"),
-        "python", str(ROOT / "scripts" / "upstream_tests.py"),
+        "uv", "run", "--quiet", "-p", _LINT_PY,
+        "--with", _pinned("pytest"), "--with", _pinned("pyyaml"),
+        "python", str(_ROOT / "scripts" / "upstream_tests.py"),
     ]
 
 
-CHECKS = [
-    Check("fmt", "rust", "cargo fmt --check", ["cargo", "fmt", "--check"], ROOT),
-    Check("clippy", "rust", "cargo clippy (warnings denied)",
-          ["cargo", "clippy", "--all-targets", "--", "-D", "warnings"], ROOT),
-    Check("test", "rust", "cargo test", ["cargo", "test"], ROOT),
-    Check("deadcode", "python", "deadcode, built from this tree, on itself",
-          ["cargo", "run", "--quiet", "--", "."], ROOT),
-    Check("ruff", "python", "ruff lint (scripts and legacy-python)",
-          lambda: _lint("ruff", "check", "."), ROOT),
-    Check("ruff-format", "python", "ruff format --check (legacy-python)",
-          lambda: _lint("ruff", "format", "--check", "deadcode", "tests"), LEGACY),
-    Check("mypy", "python", "mypy (legacy-python)", _mypy, LEGACY),
-    Check("mypy-scripts", "python", "mypy (scripts)", _mypy_scripts, ROOT),
-    Check("pytest", "python", "legacy test suite, per Python version",
-          _pytest, LEGACY, per_python=True),
-    Check("parity", "parity", "Rust CLI vs legacy-python on tests/parity cases",
-          _parity, LEGACY),
-    Check("upstream", "parity", "legacy-python's pytest suite against the Rust CLI",
-          _upstream, LEGACY),
+_CHECKS = [
+    _Check("fmt", "rust", "cargo fmt --check", ["cargo", "fmt", "--check"], _ROOT),
+    _Check("clippy", "rust", "cargo clippy (warnings denied)",
+          ["cargo", "clippy", "--all-targets", "--", "-D", "warnings"], _ROOT),
+    _Check("test", "rust", "cargo test", ["cargo", "test"], _ROOT),
+    _Check("deadcode", "python", "deadcode, built from this tree, on itself",
+          ["cargo", "run", "--quiet", "--", "."], _ROOT),
+    _Check("privata-scripts", "python", "public names that could be private (scripts)",
+           _privata, _ROOT / "scripts"),
+    _Check("ruff", "python", "ruff lint (scripts and legacy-python)",
+          lambda: _lint("ruff", "check", "."), _ROOT),
+    _Check("ruff-format", "python", "ruff format --check (legacy-python)",
+          lambda: _lint("ruff", "format", "--check", "deadcode", "tests"), _LEGACY),
+    _Check("mypy", "python", "mypy (legacy-python)", _mypy, _LEGACY),
+    _Check("mypy-scripts", "python", "mypy (scripts)", _mypy_scripts, _ROOT),
+    _Check("pytest", "python", "legacy test suite, per Python version",
+          _pytest, _LEGACY, per_python=True),
+    _Check("parity", "parity", "Rust CLI vs legacy-python on tests/parity cases",
+          _parity, _LEGACY),
+    _Check("upstream", "parity", "legacy-python's pytest suite against the Rust CLI",
+          _upstream, _LEGACY),
 ]
 
-BY_NAME = {c.name: c for c in CHECKS}
-GROUPS = sorted({c.group for c in CHECKS})
+_BY_NAME = {c.name: c for c in _CHECKS}
+_GROUPS = sorted({c.group for c in _CHECKS})
 
 
-def resolve(selectors: list[str]) -> list[Check]:
+def _resolve(selectors: list[str]) -> list[_Check]:
     """Return the checks named by check or group names, or all of them."""
     if not selectors:
-        return list(CHECKS)
+        return list(_CHECKS)
     chosen = []
     for selector in selectors:
-        if selector in GROUPS:
-            chosen += [c for c in CHECKS if c.group == selector]
-        elif selector in BY_NAME:
-            chosen.append(BY_NAME[selector])
+        if selector in _GROUPS:
+            chosen += [c for c in _CHECKS if c.group == selector]
+        elif selector in _BY_NAME:
+            chosen.append(_BY_NAME[selector])
         else:
-            sys.exit(f"unknown check {selector!r}. Known: {', '.join([*GROUPS, *BY_NAME])}")
-    return [c for c in CHECKS if c in chosen]
+            sys.exit(f"unknown check {selector!r}. Known: {', '.join([*_GROUPS, *_BY_NAME])}")
+    return [c for c in _CHECKS if c in chosen]
 
 
-def run_one(label: str, command: list[str], cwd: Path) -> bool:
+def _run_one(label: str, command: list[str], cwd: Path) -> bool:
     """Run one check command and return whether it passed."""
     if shutil.which(command[0]) is None:
         # A missing toolchain must never look like success.
@@ -204,7 +214,7 @@ def run_one(label: str, command: list[str], cwd: Path) -> bool:
     return False
 
 
-def main() -> int:
+def _main() -> int:
     """Run the selected checks and print a summary."""
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -212,29 +222,29 @@ def main() -> int:
     parser.add_argument("checks", nargs="*", help="check or group names; default all")
     parser.add_argument(
         "--python", metavar="VER",
-        help=f"restrict per-version checks to one interpreter ({', '.join(PYTHON_VERSIONS)})",
+        help=f"restrict per-version checks to one interpreter ({', '.join(_PYTHON_VERSIONS)})",
     )
     parser.add_argument("--list", action="store_true", help="list checks and exit")
     args = parser.parse_args()
 
     if args.list:
-        width = max(len(c.name) for c in CHECKS)
-        for check in CHECKS:
-            suffix = f"  [x{len(PYTHON_VERSIONS)} versions]" if check.per_python else ""
+        width = max(len(c.name) for c in _CHECKS)
+        for check in _CHECKS:
+            suffix = f"  [x{len(_PYTHON_VERSIONS)} versions]" if check.per_python else ""
             print(f"  {check.name:<{width}}  [{check.group}]  {check.summary}{suffix}")
         return 0
 
-    if args.python and args.python not in PYTHON_VERSIONS:
-        sys.exit(f"unknown Python {args.python!r}. Known: {', '.join(PYTHON_VERSIONS)}")
+    if args.python and args.python not in _PYTHON_VERSIONS:
+        sys.exit(f"unknown Python {args.python!r}. Known: {', '.join(_PYTHON_VERSIONS)}")
 
     results = {}
-    for check in resolve(args.checks):
+    for check in _resolve(args.checks):
         if check.per_python:
             per_version = cast("Callable[[str], list[str]]", check.command)
-            versions: list[str] = [args.python] if args.python else PYTHON_VERSIONS
+            versions: list[str] = [args.python] if args.python else _PYTHON_VERSIONS
             for version in versions:
                 label = f"{check.name} (Python {version}): {check.summary}"
-                results[f"{check.name} py{version}"] = run_one(
+                results[f"{check.name} py{version}"] = _run_one(
                     label, per_version(version), check.cwd
                 )
         else:
@@ -243,7 +253,7 @@ def main() -> int:
                 if callable(check.command)
                 else check.command
             )
-            results[check.name] = run_one(f"{check.name}: {check.summary}", command, check.cwd)
+            results[check.name] = _run_one(f"{check.name}: {check.summary}", command, check.cwd)
 
     print("\n" + "=" * 60)
     for name, ok in results.items():
@@ -257,4 +267,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(_main())

@@ -34,7 +34,7 @@ jobs:
       # behind whichever fails first.
       fail-fast: false
       matrix:
-        check: [fmt, clippy, test, ruff, ruff-format, mypy, mypy-scripts, deadcode, parity, upstream]
+        check: [fmt, clippy, test, ruff, ruff-format, mypy, mypy-scripts, deadcode, privata-scripts, parity, upstream]
     steps:
       - uses: actions/checkout@v4
 

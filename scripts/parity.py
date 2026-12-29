@@ -46,30 +46,30 @@ import sys
 import tempfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-CASES = ROOT / "tests" / "parity" / "cases"
-LEGACY_FIXTURES = ROOT / "legacy-python" / "tests" / "files"
-BASELINE = ROOT / "tests" / "parity" / "known_differences.txt"
-CHECKS = ("report", "dry", "fix-parses")
+_ROOT = Path(__file__).resolve().parent.parent
+_CASES = _ROOT / "tests" / "parity" / "cases"
+_LEGACY_FIXTURES = _ROOT / "legacy-python" / "tests" / "files"
+_BASELINE = _ROOT / "tests" / "parity" / "known_differences.txt"
+_CHECKS = ("report", "dry", "fix-parses")
 
-LEGACY_ENTRY = (
+_LEGACY_ENTRY = (
     "import sys; from deadcode.cli import print_main; "
     "sys.exit(print_main(sys.argv[1:]))"
 )
-ANSI = re.compile(r"\x1b\[[0-9;]*m")
+_ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
 
-def rust_binary() -> Path:
+def _rust_binary() -> Path:
     """Build the debug binary and return its path."""
-    subprocess.run(["cargo", "build", "--quiet"], cwd=ROOT, check=True)
+    subprocess.run(["cargo", "build", "--quiet"], cwd=_ROOT, check=True)
     name = "deadcode.exe" if os.name == "nt" else "deadcode"
-    return ROOT / "target" / "debug" / name
+    return _ROOT / "target" / "debug" / name
 
 
-def collect_cases() -> dict[str, Path]:
+def _collect_cases() -> dict[str, Path]:
     """Return every parity case, keyed by name."""
-    cases = {path.name: path for path in sorted(CASES.iterdir()) if path.is_dir()}
-    for fixture in sorted(LEGACY_FIXTURES.iterdir()):
+    cases = {path.name: path for path in sorted(_CASES.iterdir()) if path.is_dir()}
+    for fixture in sorted(_LEGACY_FIXTURES.iterdir()):
         name = f"legacy-{fixture.stem}"
         if name in cases:
             sys.exit(f"case name collision: {name}")
@@ -77,7 +77,7 @@ def collect_cases() -> dict[str, Path]:
     return cases
 
 
-def stage(source: Path, destination: Path) -> list[str]:
+def _stage(source: Path, destination: Path) -> list[str]:
     """Copy a case into `destination`; return its extra CLI arguments."""
     if source.is_dir():
         shutil.copytree(source, destination)
@@ -92,21 +92,21 @@ def stage(source: Path, destination: Path) -> list[str]:
     return args
 
 
-def normalise(text: str) -> str:
+def _normalise(text: str) -> str:
     """Strip colour codes, carriage returns and surrounding blank space."""
-    return ANSI.sub("", text).replace("\r\n", "\n").strip()
+    return _ANSI.sub("", text).replace("\r\n", "\n").strip()
 
 
-def run(command: list[str], cwd: Path) -> str:
+def _run(command: list[str], cwd: Path) -> str:
     """Run a command and return its output followed by its exit status."""
     environment = {**os.environ, "PYTHONIOENCODING": "utf-8", "NO_COLOR": "1"}
     completed = subprocess.run(
         command, cwd=cwd, capture_output=True, encoding="utf-8", env=environment, check=False
     )
-    return normalise(completed.stdout + completed.stderr) + f"\n[exit {completed.returncode}]"
+    return _normalise(completed.stdout + completed.stderr) + f"\n[exit {completed.returncode}]"
 
 
-def unparseable(directory: Path) -> set[str]:
+def _unparseable(directory: Path) -> set[str]:
     """Return the Python files under a directory that do not parse."""
     broken = set()
     for path in sorted(directory.rglob("*.py")):
@@ -117,26 +117,26 @@ def unparseable(directory: Path) -> set[str]:
     return broken
 
 
-def check_case(name: str, source: Path, rust: Path, work: Path) -> dict[str, str | None]:
+def _check_case(name: str, source: Path, rust: Path, work: Path) -> dict[str, str | None]:
     """Return {check: description of the difference, or None if they agree}."""
     results: dict[str, str | None] = {}
     for check, extra in (("report", []), ("dry", ["--dry"])):
         # A fresh copy for each side: upstream deletes files `--dry` would
         # empty, which would otherwise hide them from the Rust run.
         outputs = []
-        for side, command in (("python", [sys.executable, "-c", LEGACY_ENTRY]), ("rust", [str(rust)])):
+        for side, command in (("python", [sys.executable, "-c", _LEGACY_ENTRY]), ("rust", [str(rust)])):
             directory = work / f"{name}-{check}-{side}"
-            args = [".", "--no-color", *extra, *stage(source, directory)]
-            outputs.append(run([*command, *args], directory))
+            args = [".", "--no-color", *extra, *_stage(source, directory)]
+            outputs.append(_run([*command, *args], directory))
         python, native = outputs
         results[check] = None if python == native else _diff(python, native)
 
     directory = work / f"{name}-fix"
-    args = stage(source, directory)
-    broken_before = unparseable(directory)
+    args = _stage(source, directory)
+    broken_before = _unparseable(directory)
     subprocess.run([str(rust), ".", "--fix", "--no-color", *args], cwd=directory,
                    capture_output=True, check=False)
-    newly_broken = sorted(unparseable(directory) - broken_before)
+    newly_broken = sorted(_unparseable(directory) - broken_before)
     results["fix-parses"] = (
         "--fix left unparseable files: " + ", ".join(newly_broken) if newly_broken else None
     )
@@ -150,34 +150,34 @@ def _diff(python: str, native: str) -> str:
     return "\n".join(lines)
 
 
-def read_baseline() -> dict[tuple[str, str], str]:
+def _read_baseline() -> dict[tuple[str, str], str]:
     """Return the known differences and the reason for each."""
     known = {}
-    for line in BASELINE.read_text(encoding="utf-8").splitlines():
+    for line in _BASELINE.read_text(encoding="utf-8").splitlines():
         entry, _, reason = line.partition("#")
         if not entry.strip():
             continue
         name, check = entry.split()
-        if check not in CHECKS:
-            sys.exit(f"{BASELINE.name}: unknown check {check!r} in {line!r}")
+        if check not in _CHECKS:
+            sys.exit(f"{_BASELINE.name}: unknown check {check!r} in {line!r}")
         known[(name, check)] = reason.strip()
     return known
 
 
-def write_baseline(differences: set[tuple[str, str]], previous: dict[tuple[str, str], str]) -> None:
+def _write_baseline(differences: set[tuple[str, str]], previous: dict[tuple[str, str], str]) -> None:
     """Rewrite the baseline file, keeping its header and recorded reasons."""
     header = [
-        line for line in BASELINE.read_text(encoding="utf-8").splitlines()
+        line for line in _BASELINE.read_text(encoding="utf-8").splitlines()
         if line.startswith("#")
-    ] if BASELINE.exists() else []
+    ] if _BASELINE.exists() else []
     body = [
         f"{name} {check}" + (f"  # {previous[(name, check)]}" if previous.get((name, check)) else "")
         for name, check in sorted(differences)
     ]
-    BASELINE.write_text("\n".join([*header, *body]) + "\n", encoding="utf-8")
+    _BASELINE.write_text("\n".join([*header, *body]) + "\n", encoding="utf-8")
 
 
-def main() -> int:
+def _main() -> int:
     """Compare the two implementations and report unexpected differences."""
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -188,23 +188,23 @@ def main() -> int:
     # Findings include emoji and non-ASCII names; a cp1252 console cannot print them.
     sys.stdout.reconfigure(errors="backslashreplace")  # type: ignore[union-attr]
 
-    rust = rust_binary()
-    cases = collect_cases()
+    rust = _rust_binary()
+    cases = _collect_cases()
     if options.cases:
         cases = {name: cases[name] for name in options.cases}
-    known = read_baseline() if BASELINE.exists() else {}
+    known = _read_baseline() if _BASELINE.exists() else {}
 
     differences: dict[tuple[str, str], str] = {}
     with tempfile.TemporaryDirectory() as temporary:
         for name, source in cases.items():
-            for check, difference in check_case(name, source, rust, Path(temporary)).items():
+            for check, difference in _check_case(name, source, rust, Path(temporary)).items():
                 if difference is not None:
                     differences[(name, check)] = difference
 
     if options.update:
         kept = {key: reason for key, reason in known.items() if key[0] not in cases}
-        write_baseline(set(differences) | set(kept), known)
-        print(f"wrote {len(differences) + len(kept)} entries to {BASELINE.relative_to(ROOT)}")
+        _write_baseline(set(differences) | set(kept), known)
+        print(f"wrote {len(differences) + len(kept)} entries to {_BASELINE.relative_to(_ROOT)}")
         return 0
 
     relevant = {key for key in known if key[0] in cases}
@@ -215,13 +215,13 @@ def main() -> int:
             label = "NEW " if key in unexpected else "known"
             print(f"--- {label} {key[0]} {key[1]}\n{differences[key]}\n")
     for name, check in fixed:
-        print(f"FIXED {name} {check}: now matches -- remove it from {BASELINE.name}")
+        print(f"FIXED {name} {check}: now matches -- remove it from {_BASELINE.name}")
 
-    total = len(cases) * len(CHECKS)
+    total = len(cases) * len(_CHECKS)
     print(f"{total - len(differences)}/{total} checks agree; "
           f"{len(differences)} known differences, {len(unexpected)} new, {len(fixed)} fixed")
     return 1 if unexpected or fixed else 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(_main())

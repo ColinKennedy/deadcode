@@ -22,25 +22,25 @@ import subprocess
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-LEGACY = ROOT / "legacy-python"
-BASELINE = ROOT / "tests" / "parity" / "upstream_expected_failures.txt"
+_ROOT = Path(__file__).resolve().parent.parent
+_LEGACY = _ROOT / "legacy-python"
+_BASELINE = _ROOT / "tests" / "parity" / "upstream_expected_failures.txt"
 
 
-def rust_binary() -> Path:
+def _rust_binary() -> Path:
     """Build the debug binary and return its path."""
-    subprocess.run(["cargo", "build", "--quiet"], cwd=ROOT, check=True)
+    subprocess.run(["cargo", "build", "--quiet"], cwd=_ROOT, check=True)
     name = "deadcode.exe" if os.name == "nt" else "deadcode"
-    return ROOT / "target" / "debug" / name
+    return _ROOT / "target" / "debug" / name
 
 
-def failed_tests(binary: Path) -> set[str]:
+def _failed_tests(binary: Path) -> set[str]:
     """Run the legacy suite against `binary` and return the failing test ids."""
     environment = {
         **os.environ,
         "DEADCODE_RUST_BINARY": str(binary),
         "PYTHONPATH": os.pathsep.join(
-            filter(None, [str(ROOT / "scripts"), os.environ.get("PYTHONPATH")])
+            filter(None, [str(_ROOT / "scripts"), os.environ.get("PYTHONPATH")])
         ),
     }
     # `addopts=` drops upstream's 100% coverage gate: the Rust binary, not
@@ -50,7 +50,7 @@ def failed_tests(binary: Path) -> set[str]:
         "-p", "no:cacheprovider", "-o", "addopts=", "-rf", "tests",
     ]
     completed = subprocess.run(
-        command, cwd=LEGACY, env=environment, capture_output=True, encoding="utf-8",
+        command, cwd=_LEGACY, env=environment, capture_output=True, encoding="utf-8",
         errors="replace", check=False,
     )
     if completed.returncode not in (0, 1):
@@ -62,17 +62,17 @@ def failed_tests(binary: Path) -> set[str]:
     }
 
 
-def read_baseline() -> dict[str, str]:
+def _read_baseline() -> dict[str, str]:
     """Return the expected failures and the reason for each."""
     expected = {}
-    for line in BASELINE.read_text(encoding="utf-8").splitlines():
+    for line in _BASELINE.read_text(encoding="utf-8").splitlines():
         entry, _, reason = line.partition("#")
         if entry.strip():
             expected[entry.strip()] = reason.strip()
     return expected
 
 
-def main() -> int:
+def _main() -> int:
     """Compare this run's failures against the baseline."""
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -80,20 +80,20 @@ def main() -> int:
     parser.add_argument("--update", action="store_true", help="rewrite the baseline")
     options = parser.parse_args()
 
-    failures = failed_tests(rust_binary())
-    expected = read_baseline() if BASELINE.exists() else {}
+    failures = _failed_tests(_rust_binary())
+    expected = _read_baseline() if _BASELINE.exists() else {}
 
     if options.update:
         header = [
-            line for line in BASELINE.read_text(encoding="utf-8").splitlines()
+            line for line in _BASELINE.read_text(encoding="utf-8").splitlines()
             if line.startswith("#")
-        ] if BASELINE.exists() else []
+        ] if _BASELINE.exists() else []
         body = [
             f"{test}  # {expected[test]}" if expected.get(test) else test
             for test in sorted(failures)
         ]
-        BASELINE.write_text("\n".join([*header, *body]) + "\n", encoding="utf-8")
-        print(f"wrote {len(failures)} entries to {BASELINE.relative_to(ROOT)}")
+        _BASELINE.write_text("\n".join([*header, *body]) + "\n", encoding="utf-8")
+        print(f"wrote {len(failures)} entries to {_BASELINE.relative_to(_ROOT)}")
         return 0
 
     unexpected = sorted(failures - set(expected))
@@ -101,10 +101,10 @@ def main() -> int:
     for test in unexpected:
         print(f"NEW FAILURE {test}")
     for test in fixed:
-        print(f"FIXED {test}: now passes -- remove it from {BASELINE.name}")
+        print(f"FIXED {test}: now passes -- remove it from {_BASELINE.name}")
     print(f"{len(failures)} expected failures, {len(unexpected)} new, {len(fixed)} fixed")
     return 1 if unexpected or fixed else 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(_main())
