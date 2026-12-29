@@ -177,14 +177,19 @@ def _write_baseline(differences: set[tuple[str, str]], previous: dict[tuple[str,
     _BASELINE.write_text("\n".join([*header, *body]) + "\n", encoding="utf-8")
 
 
-def _main() -> int:
-    """Compare the two implementations and report unexpected differences."""
+def _parse_options() -> argparse.Namespace:
+    """Read which cases to run and how to report their differences."""
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("cases", nargs="*", help="only run these cases")
     parser.add_argument("--show", action="store_true", help="print every difference")
     parser.add_argument("--update", action="store_true", help="rewrite the baseline")
-    options = parser.parse_args()
+    return parser.parse_args()
+
+
+def _main() -> int:
+    """Compare the two implementations and report unexpected differences."""
+    options = _parse_options()
     # Findings include emoji and non-ASCII names; a cp1252 console cannot print them.
     sys.stdout.reconfigure(errors="backslashreplace")  # type: ignore[union-attr]
 
