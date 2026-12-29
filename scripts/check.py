@@ -96,6 +96,14 @@ def _privata() -> list[str]:
     ]
 
 
+def _wanna_split() -> list[str]:
+    """Build the function-splitting check."""
+    return [
+        "uv", "run", "--quiet", "--no-project", "-p", _LINT_PY,
+        "--with", "wanna-split~=0.1.2", "wanna-split", ".",
+    ]
+
+
 def _mypy() -> list[str]:
     """Build the mypy command for legacy-python.
 
@@ -162,6 +170,8 @@ _CHECKS = [
           ["cargo", "run", "--quiet", "--", "."], _ROOT),
     _Check("privata-scripts", "python", "public names that could be private (scripts)",
            _privata, _ROOT / "scripts"),
+    _Check("wanna-split", "python", "statements worth extracting into helpers",
+           _wanna_split, _ROOT),
     _Check("ruff", "python", "ruff lint (scripts and legacy-python)",
           lambda: _lint("ruff", "check", "."), _ROOT),
     _Check("ruff-format", "python", "ruff format --check (legacy-python)",
@@ -214,8 +224,8 @@ def _run_one(label: str, command: list[str], cwd: Path) -> bool:
     return False
 
 
-def _main() -> int:
-    """Run the selected checks and print a summary."""
+def _parse_args() -> argparse.Namespace:
+    """Read which checks to run, on which Python, or whether to only list them."""
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
@@ -225,18 +235,19 @@ def _main() -> int:
         help=f"restrict per-version checks to one interpreter ({', '.join(_PYTHON_VERSIONS)})",
     )
     parser.add_argument("--list", action="store_true", help="list checks and exit")
-    args = parser.parse_args()
+    return parser.parse_args()
 
-    if args.list:
-        width = max(len(c.name) for c in _CHECKS)
-        for check in _CHECKS:
-            suffix = f"  [x{len(_PYTHON_VERSIONS)} versions]" if check.per_python else ""
-            print(f"  {check.name:<{width}}  [{check.group}]  {check.summary}{suffix}")
-        return 0
 
-    if args.python and args.python not in _PYTHON_VERSIONS:
-        sys.exit(f"unknown Python {args.python!r}. Known: {', '.join(_PYTHON_VERSIONS)}")
+def _list_checks() -> None:
+    """Print every check with its group, marking the ones run once per Python."""
+    width = max(len(c.name) for c in _CHECKS)
+    for check in _CHECKS:
+        suffix = f"  [x{len(_PYTHON_VERSIONS)} versions]" if check.per_python else ""
+        print(f"  {check.name:<{width}}  [{check.group}]  {check.summary}{suffix}")
 
+
+def _run_checks(args: argparse.Namespace) -> dict[str, bool]:
+    """Run the selected checks in order and return whether each one passed."""
     results = {}
     for check in _resolve(args.checks):
         if check.per_python:
@@ -254,6 +265,21 @@ def _main() -> int:
                 else check.command
             )
             results[check.name] = _run_one(f"{check.name}: {check.summary}", command, check.cwd)
+    return results
+
+
+def _main() -> int:
+    """Run the selected checks and print a summary."""
+    args = _parse_args()
+
+    if args.list:
+        _list_checks()
+        return 0
+
+    if args.python and args.python not in _PYTHON_VERSIONS:
+        sys.exit(f"unknown Python {args.python!r}. Known: {', '.join(_PYTHON_VERSIONS)}")
+
+    results = _run_checks(args)
 
     print("\n" + "=" * 60)
     for name, ok in results.items():

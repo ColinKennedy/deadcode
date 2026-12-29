@@ -34,8 +34,8 @@ def _rust_binary() -> Path:
     return _ROOT / "target" / "debug" / name
 
 
-def _failed_tests(binary: Path) -> set[str]:
-    """Run the legacy suite against `binary` and return the failing test ids."""
+def _run_legacy_suite(binary: Path) -> subprocess.CompletedProcess[str]:
+    """Run legacy-python's pytest suite with the CLI swapped for `binary`."""
     environment = {
         **os.environ,
         "DEADCODE_RUST_BINARY": str(binary),
@@ -49,10 +49,15 @@ def _failed_tests(binary: Path) -> set[str]:
         sys.executable, "-m", "pytest", "-q", "-p", "rust_main_plugin",
         "-p", "no:cacheprovider", "-o", "addopts=", "-rf", "tests",
     ]
-    completed = subprocess.run(
+    return subprocess.run(
         command, cwd=_LEGACY, env=environment, capture_output=True, encoding="utf-8",
         errors="replace", check=False,
     )
+
+
+def _failed_tests(binary: Path) -> set[str]:
+    """Run the legacy suite against `binary` and return the failing test ids."""
+    completed = _run_legacy_suite(binary)
     if completed.returncode not in (0, 1):
         sys.exit(f"pytest could not run the suite:\n{completed.stdout}\n{completed.stderr}")
     return {
@@ -72,29 +77,39 @@ def _read_baseline() -> dict[str, str]:
     return expected
 
 
-def _main() -> int:
-    """Compare this run's failures against the baseline."""
+def _parse_options() -> argparse.Namespace:
+    """Read whether this run should rewrite the baseline."""
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument("--update", action="store_true", help="rewrite the baseline")
-    options = parser.parse_args()
+    return parser.parse_args()
+
+
+def _update_baseline(expected: dict[str, str], failures: set[str]) -> int:
+    """Rewrite the baseline to `failures`, keeping its header and known reasons."""
+    header = [
+        line for line in _BASELINE.read_text(encoding="utf-8").splitlines()
+        if line.startswith("#")
+    ] if _BASELINE.exists() else []
+    body = [
+        f"{test}  # {expected[test]}" if expected.get(test) else test
+        for test in sorted(failures)
+    ]
+    _BASELINE.write_text("\n".join([*header, *body]) + "\n", encoding="utf-8")
+    print(f"wrote {len(failures)} entries to {_BASELINE.relative_to(_ROOT)}")
+    return 0
+
+
+def _main() -> int:
+    """Compare this run's failures against the baseline."""
+    options = _parse_options()
 
     failures = _failed_tests(_rust_binary())
     expected = _read_baseline() if _BASELINE.exists() else {}
 
     if options.update:
-        header = [
-            line for line in _BASELINE.read_text(encoding="utf-8").splitlines()
-            if line.startswith("#")
-        ] if _BASELINE.exists() else []
-        body = [
-            f"{test}  # {expected[test]}" if expected.get(test) else test
-            for test in sorted(failures)
-        ]
-        _BASELINE.write_text("\n".join([*header, *body]) + "\n", encoding="utf-8")
-        print(f"wrote {len(failures)} entries to {_BASELINE.relative_to(_ROOT)}")
-        return 0
+        return _update_baseline(expected, failures)
 
     unexpected = sorted(failures - set(expected))
     fixed = sorted(set(expected) - failures)

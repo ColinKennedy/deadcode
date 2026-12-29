@@ -56,6 +56,22 @@ def _virtual_file_system() -> _VirtualFileSystem | None:
     return cast("_VirtualFileSystem | None", getattr(side_effect, "__self__", None))
 
 
+def _analyse_current_directory(args: list[str]) -> list[str]:
+    """Keep the options, replace the first path with `.` and drop other paths."""
+    rewritten: list[str] = []
+    takes_value = False
+    for arg in args:
+        if takes_value:
+            rewritten.append(arg)
+            takes_value = False
+        elif arg.startswith("-"):
+            rewritten.append(arg)
+            takes_value = "=" not in arg and arg not in _FLAGS
+        elif "." not in rewritten:
+            rewritten.append(".")
+    return rewritten
+
+
 def _run(command_line_args: list[str] | None) -> tuple[str, int]:
     args = list(command_line_args or [])
     vfs = _virtual_file_system()
@@ -85,17 +101,7 @@ def _run(command_line_args: list[str] | None) -> tuple[str, int]:
         # The virtual file system feeds every file to deadcode regardless of
         # path arguments, so analyse the whole directory instead: the first
         # path argument becomes `.`, and the rest are dropped.
-        rewritten: list[str] = []
-        takes_value = False
-        for arg in args:
-            if takes_value:
-                rewritten.append(arg)
-                takes_value = False
-            elif arg.startswith("-"):
-                rewritten.append(arg)
-                takes_value = "=" not in arg and arg not in _FLAGS
-            elif "." not in rewritten:
-                rewritten.append(".")
+        rewritten = _analyse_current_directory(args)
         completed = _invoke(rewritten, root)
         for name, before in written.items():
             path = root / name.lstrip("/")

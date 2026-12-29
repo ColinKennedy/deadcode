@@ -60,6 +60,11 @@ ignore_missing_imports = true
 module = ["deadcode.*"]
 follow_imports = "silent"
 
+# legacy-python is left as it is, and test inputs are not held to the
+# function-splitting rules.
+[tool.wanna-split]
+extend-exclude = ["legacy-python", "tests/files", "tests/parity/cases"]
+
 # The repository's own dead-code check: `deadcode .`, run with the binary built
 # from this tree.
 [tool.deadcode]
